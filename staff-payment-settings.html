@@ -416,6 +416,21 @@ tbody tr:hover{background:#f9fbfe}
 }
 .salary-history-edit:hover,.salary-history-edit:focus-visible{background:#dceefe;border-color:#75b2e4}
 .salary-history-actions{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.salary-history-stop{
+  appearance:none;border:1px solid #e8cc96;background:#fff8e8;color:#83510c;
+  border-radius:8px;padding:6px 10px;font-size:10px;font-weight:900;white-space:nowrap;cursor:pointer;
+}
+.salary-history-stop:hover,.salary-history-stop:focus-visible{background:#ffefc9;border-color:#c9943b}
+.salary-history-stop:disabled{opacity:.55;cursor:wait}
+.salary-stop-label{font-size:10px;font-weight:800;color:#83510c;white-space:nowrap}
+#salaryStopDialog{width:min(440px,calc(100vw - 28px));max-height:calc(100dvh - 32px);overflow:auto;box-sizing:border-box;border:1px solid #cbd9e7;border-radius:14px;padding:20px;color:#18364e;background:white;box-shadow:0 16px 48px #18364e33}
+#salaryStopDialog::backdrop{background:#14294066}
+#salaryStopDialog h3{margin:0 0 12px;font-size:17px}
+#salaryStopDialog p{font-size:13px;line-height:1.5;margin:8px 0 14px}
+#salaryStopDialog label{display:block;font-weight:700;font-size:12px;margin-bottom:6px}
+#salaryStopMonth{width:100%;box-sizing:border-box}
+#salaryStopError{color:#ab322b;font-size:12px;white-space:pre-wrap}
+#salaryStopDialog .salary-form-actions{margin-top:16px}
 .salary-history-delete{
   appearance:none;border:1px solid #efc3bf;background:#fff5f4;color:#ab322b;
   border-radius:8px;padding:6px 10px;font-size:10px;font-weight:900;
@@ -731,10 +746,7 @@ tbody tr:hover{background:#f9fbfe}
             <strong>Salary History</strong>
             <span id="salaryCount">0 records</span>
           </div>
-          <div class="salary-history-help">
-            <strong>Edit</strong> corrects a setup; <strong>Delete</strong> removes only a salary setup.
-            Each staff member can claim salary only once per month. Requested and paid salaries are protected and are never deleted here.
-          </div>
+          <div class="salary-history-help">Edit corrects a setup. Stop Salary ends future salary generation without changing existing payroll. Delete removes only an unused or otherwise safely removable setup. Requested and paid salaries are protected.</div>
           <div class="table-wrap">
             <table>
               <thead>
@@ -956,6 +968,20 @@ tbody tr:hover{background:#f9fbfe}
 </div>
 
 <div id="toast" class="toast" hidden></div>
+<dialog id="salaryStopDialog" aria-labelledby="salaryStopTitle">
+  <form id="salaryStopForm">
+    <h3 id="salaryStopTitle">Stop Salary Setup</h3>
+    <p id="salaryStopStaff"></p>
+    <label for="salaryStopMonth">Stop generating salary from (month)</label>
+    <input id="salaryStopMonth" type="month" required>
+    <p>Salary stops from the first day of the selected month. Earlier salary, payments, expenses and advances remain unchanged. A new positive salary version can resume salary later.</p>
+    <p id="salaryStopError" role="alert" hidden></p>
+    <div class="salary-form-actions">
+      <button type="button" id="cancelSalaryStopBtn" class="salary-history-edit">Cancel</button>
+      <button type="submit" id="confirmSalaryStopBtn" class="salary-history-stop">Stop Salary</button>
+    </div>
+  </form>
+</dialog>
 
 <script>
 (function(){
@@ -970,6 +996,7 @@ tbody tr:hover{background:#f9fbfe}
   let toastTimer = null;
   let editingSalaryId = "";
   let editingSalaryVersion = "";
+  let stoppingSalary = null;
 
   const $ = id => document.getElementById(id);
   const clean = v => String(v == null ? "" : v).trim();
@@ -1321,6 +1348,10 @@ tbody tr:hover{background:#f9fbfe}
     updateDriverPreview();
   }
 
+  function isSalaryStop(r){
+    return num(r?.netSalary)===0 && clean(r?.note).startsWith("[SALARY STOP]");
+  }
+
   function renderSalary(){
     const staffId=$("salaryStaff").value;
     const rows=(data.salaryHistory||[])
@@ -1337,8 +1368,10 @@ tbody tr:hover{background:#f9fbfe}
         <td class="money"><strong>${esc(money(r.netSalary,r.currency))}</strong></td>
         <td>${esc(formatDate(r.effectiveFrom))}<br><span style="color:#6f8195">to ${esc(formatDate(r.effectiveTo))}</span></td>
         <td><div class="salary-history-actions">
+          ${isSalaryStop(r)?'<span class="salary-stop-label">Salary stopped</span>':`
           <button type="button" class="salary-history-edit" data-edit-salary="${esc(r.salaryId)}" aria-label="Edit salary ${esc(r.salaryId)} for ${esc(r.staffName||r.staffId)}">Edit</button>
-          <button type="button" class="salary-history-delete" data-delete-salary="${esc(r.salaryId)}" aria-label="Delete salary setup ${esc(r.salaryId)} for ${esc(r.staffName||r.staffId)}">Delete</button>
+          ${!r.effectiveTo && num(r.netSalary)>0?`<button type="button" class="salary-history-stop" data-stop-salary="${esc(r.salaryId)}">Stop Salary</button>`:""}
+          <button type="button" class="salary-history-delete" data-delete-salary="${esc(r.salaryId)}" aria-label="Delete salary setup ${esc(r.salaryId)} for ${esc(r.staffName||r.staffId)}">Delete</button>`}
         </div></td>
       </tr>
     `).join("") : '<tr><td colspan="8" class="empty">No salary history for this selection.</td></tr>';
@@ -1513,7 +1546,7 @@ tbody tr:hover{background:#f9fbfe}
       return;
     }
 
-    $("salaryCurrentValue").textContent=money(s.netSalary,s.currency);
+    $("salaryCurrentValue").textContent=isSalaryStop(s)?"Stopped":money(s.netSalary,s.currency);
     $("salaryCurrentNote").textContent=
       `Base ${money(s.baseSalary,s.currency)} • Effective ${formatDate(s.effectiveFrom)}${s.effectiveTo ? " to "+formatDate(s.effectiveTo) : " onward"}.`;
 
@@ -1629,6 +1662,69 @@ tbody tr:hover{background:#f9fbfe}
       setStatus("driverStatus",error?.message||error,true);
     }finally{
       setBusy(btn,false);
+    }
+  }
+
+  function chooseSalaryStop(salaryId){
+    const row=(data.salaryHistory||[]).find(r=>r.salaryId===salaryId);
+    if(!row || !row.updatedAt || row.effectiveTo || num(row.netSalary)<=0){
+      setStatus("salaryStatus","Select the latest open salary setup; refresh before stopping.",true);
+      return;
+    }
+    stoppingSalary=row;
+    $("salaryStopStaff").textContent=(row.staffName||row.staffId)+" — "+money(row.netSalary,row.currency);
+    const start=clean(row.effectiveFrom).slice(0,7);
+    const parts=start.split("-").map(Number);
+    const next=new Date(parts[0],parts[1],1);
+    const nextMonth=next.getFullYear()+"-"+String(next.getMonth()+1).padStart(2,"0");
+    $("salaryStopMonth").min=nextMonth>monthValue()?nextMonth:monthValue();
+    $("salaryStopMonth").value=$("salaryStopMonth").min;
+    $("salaryStopError").hidden=true;
+    $("salaryStopDialog").showModal();
+  }
+
+  async function stopSalary(event){
+    event.preventDefault();
+    if(!stoppingSalary)return;
+    const row=stoppingSalary;
+    const month=$("salaryStopMonth").value;
+    const btn=$("confirmSalaryStopBtn");
+    const errorBox=$("salaryStopError");
+    if(btn.disabled)return;
+    errorBox.hidden=true;
+    setBusy(btn,true,"Stopping...");
+    $("cancelSalaryStopBtn").disabled=true;
+    $("salaryStopMonth").disabled=true;
+    try{
+      const result=await rpc("bb_staff_relation_admin_stop_salary",{
+        p_salary_id:row.salaryId,
+        p_staff_id:row.staffId,
+        p_expected_updated_at:row.updatedAt,
+        p_stop_from:month+"-01"
+      });
+      if(!result?.success)throw new Error("Salary stop was not confirmed.");
+      $("salaryStopDialog").close();
+      stoppingSalary=null;
+      editingSalaryId="";
+      editingSalaryVersion="";
+      $("salaryStaff").disabled=false;
+      $("salaryDate").value=firstOfMonth();
+      $("salaryNote").value="";
+      updateSalaryMode();
+      await loadMaster(false);
+      $("salaryStaff").value=row.staffId;
+      renderSalary();
+      setStatus("salaryStatus","Salary stopped from "+formatDate(month+"-01")+". Existing payroll history remains unchanged.");
+      showToast("Salary stopped; payroll history protected ✅");
+    }catch(error){
+      const message=error?.message||String(error);
+      errorBox.textContent=message;
+      errorBox.hidden=false;
+      setStatus("salaryStatus",message,true);
+    }finally{
+      setBusy(btn,false);
+      $("cancelSalaryStopBtn").disabled=false;
+      $("salaryStopMonth").disabled=false;
     }
   }
 
@@ -1887,9 +1983,17 @@ tbody tr:hover{background:#f9fbfe}
       if(!target)return;
       if(target.matches("[data-edit-salary]")){
         chooseSalaryEdit(target.dataset.editSalary);
+      }else if(target.matches("[data-stop-salary]")){
+        chooseSalaryStop(target.dataset.stopSalary);
       }else if(target.matches("[data-delete-salary]")){
         deleteSalary(target.dataset.deleteSalary,target);
       }
+    });
+    $("salaryStopForm").addEventListener("submit",stopSalary);
+    $("cancelSalaryStopBtn").addEventListener("click",()=>{$("salaryStopDialog").close();stoppingSalary=null;});
+    $("salaryStopDialog").addEventListener("cancel",event=>{
+      if($("confirmSalaryStopBtn").disabled)event.preventDefault();
+      else stoppingSalary=null;
     });
     $("saveScheduleBtn").addEventListener("click",saveSchedule);
     $("saveOverrideBtn").addEventListener("click",saveOverride);

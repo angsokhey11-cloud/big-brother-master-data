@@ -440,6 +440,9 @@ tbody tr:hover{background:#f9fbfe}
   background:#ffe8e5;border-color:#d66c61
 }
 .salary-history-delete:disabled{opacity:.55;cursor:wait}
+.salary-history-view{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+.salary-history-view label{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-size:11px;font-weight:700;cursor:pointer}
+.salary-history-view input{width:auto;margin:0;accent-color:#1760a3}
 .salary-history-help{
   margin:10px 12px;padding:8px 10px;border:1px solid #d9e5f0;
   border-radius:9px;background:#f7fafd;color:#526c86;
@@ -744,9 +747,9 @@ tbody tr:hover{background:#f9fbfe}
         <div class="card">
           <div class="card-head">
             <strong>Salary History</strong>
-            <span id="salaryCount">0 records</span>
+            <div class="salary-history-view"><label><input type="checkbox" id="showSalaryHistory"> Show history</label><span id="salaryCount">0 active salaries</span></div>
           </div>
-          <div class="salary-history-help">Edit corrects a setup. Stop Salary ends future salary generation without changing existing payroll. Delete removes only an unused or otherwise safely removable setup. Requested and paid salaries are protected.</div>
+          <div class="salary-history-help">Only currently effective salaries are shown by default. Turn on Show history to review older, stopped or scheduled setups. Stop Salary ends future generation; existing payroll remains protected.</div>
           <div class="table-wrap">
             <table>
               <thead>
@@ -1352,12 +1355,22 @@ tbody tr:hover{background:#f9fbfe}
     return num(r?.netSalary)===0 && clean(r?.note).startsWith("[SALARY STOP]");
   }
 
+  function isActiveSalary(r,today){
+    // Date applicability is authoritative: an upcoming change can close a still-current version.
+    const from=clean(r.effectiveFrom).slice(0,10);
+    const to=clean(r.effectiveTo).slice(0,10);
+    return !isSalaryStop(r) && num(r.netSalary)>0 && !!from && from<=today && (!to || to>=today);
+  }
+
   function renderSalary(){
     const staffId=$("salaryStaff").value;
+    const showHistory=$("showSalaryHistory").checked;
+    const today=isoToday();
     const rows=(data.salaryHistory||[])
-      .filter(r=>!staffId || r.staffId===staffId);
+      .filter(r=>!staffId || r.staffId===staffId)
+      .filter(r=>showHistory || isActiveSalary(r,today));
 
-    $("salaryCount").textContent=`${rows.length} record${rows.length===1?"":"s"}`;
+    $("salaryCount").textContent=showHistory?`${rows.length} record${rows.length===1?"":"s"}`:`${rows.length} active salar${rows.length===1?"y":"ies"}`;
     $("salaryRows").innerHTML=rows.length ? rows.map(r=>`
       <tr class="${r.salaryId===editingSalaryId?"salary-history-active":""}">
         <td><strong>${esc(r.staffName||r.staffId)}</strong><br><span style="color:#6f8195">${esc(r.staffId)}</span></td>
@@ -1374,7 +1387,7 @@ tbody tr:hover{background:#f9fbfe}
           <button type="button" class="salary-history-delete" data-delete-salary="${esc(r.salaryId)}" aria-label="Delete salary setup ${esc(r.salaryId)} for ${esc(r.staffName||r.staffId)}">Delete</button>`}
         </div></td>
       </tr>
-    `).join("") : '<tr><td colspan="8" class="empty">No salary history for this selection.</td></tr>';
+    `).join("") : '<tr><td colspan="8" class="empty">'+(showHistory?"No salary history for this selection.":"No active salary. Turn on Show history to see previous or scheduled setups.")+'</td></tr>';
 
     updateSalaryCurrent();
     updateSalaryNet();
@@ -1978,6 +1991,7 @@ tbody tr:hover{background:#f9fbfe}
     $("saveDriverBtn").addEventListener("click",saveDriver);
     $("saveSalaryBtn").addEventListener("click",saveSalary);
     $("cancelSalaryEditBtn").addEventListener("click",cancelSalaryEdit);
+    $("showSalaryHistory").addEventListener("change",renderSalary);
     $("salaryRows").addEventListener("click",event=>{
       const target=event.target.closest("button");
       if(!target)return;
